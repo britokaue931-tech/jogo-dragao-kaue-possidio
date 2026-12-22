@@ -164,7 +164,7 @@ class Game(InputMixin, ScoringMixin, PowersMixin, RenderMixin,
         self._refresh_frames()
         self._apply_quality(self.quality)
         self._init_screens()
-        if settings["fullscreen"]:
+        if not WEB and settings["fullscreen"]:
             self._set_fullscreen(True)
 
     def _refresh_frames(self) -> None:
@@ -229,9 +229,12 @@ class Game(InputMixin, ScoringMixin, PowersMixin, RenderMixin,
     @staticmethod
     def _create_window():
         """Janela com resolução lógica fixa; o pygame.SCALED cuida da escala."""
-        flags = pygame.SCALED | pygame.RESIZABLE
-        if hasattr(sys, "getandroidapilevel"):
+        if WEB:
+            flags = pygame.SCALED
+        elif hasattr(sys, "getandroidapilevel"):
             flags = pygame.SCALED | pygame.FULLSCREEN
+        else:
+            flags = pygame.SCALED | pygame.RESIZABLE
         try:
             return pygame.display.set_mode((WIDTH, HEIGHT), flags)
         except (pygame.error, AttributeError):

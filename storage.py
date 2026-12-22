@@ -105,6 +105,8 @@ class HighScore:
                 self.web = platform.window.localStorage
             except (ImportError, AttributeError):
                 pass
+            except Exception:
+                pass
         if use_disk:
             try:
                 self.path = path or (Path.home() / ".flappy_py_highscore.json")
@@ -122,6 +124,9 @@ class HighScore:
         try:
             data = json.loads(self._read())
         except FileNotFoundError:
+            return {}
+        except RuntimeError as error:
+            warnings.warn(str(error), RuntimeWarning)
             return {}
         except (OSError, ValueError, RecursionError):
             self._backup_corrupted()
@@ -147,7 +152,10 @@ class HighScore:
     def _read(self) -> str:
         if self.web is None:
             return self.path.read_text(encoding="utf-8")
-        text = self.web.getItem(WEB_SAVE_KEY)
+        try:
+            text = self.web.getItem(WEB_SAVE_KEY)
+        except Exception as error:
+            raise RuntimeError("O navegador bloqueou o acesso ao armazenamento") from error
         if not text:
             raise FileNotFoundError(WEB_SAVE_KEY)
         return str(text)
@@ -278,7 +286,13 @@ class HighScore:
                 "profile": self.profile,
             }
             if self.web is not None:
-                self.web.setItem(WEB_SAVE_KEY, json.dumps(payload))
+                try:
+                    self.web.setItem(WEB_SAVE_KEY, json.dumps(payload))
+                except Exception as error:
+                    warnings.warn(
+                        f"O navegador bloqueou o salvamento: {error}",
+                        RuntimeWarning,
+                    )
                 return
             temporary_path.write_text(json.dumps(payload), encoding="utf-8")
             temporary_path.replace(self.path)

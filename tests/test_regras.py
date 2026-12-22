@@ -14,6 +14,14 @@ class FakeLocalStorage(dict):
     setItem = dict.__setitem__
 
 
+class BlockedLocalStorage:
+    def getItem(self, key):
+        raise RuntimeError("storage blocked")
+
+    def setItem(self, key, value):
+        raise RuntimeError("storage blocked")
+
+
 class RegrasTest(unittest.TestCase):
     def test_duplo_cada_jogador_com_seu_personagem(self):
         game = Game.__new__(Game)          # sem janela: só o estado necessário para a vez de cada jogador
@@ -56,3 +64,9 @@ class RegrasTest(unittest.TestCase):
         store.web, store.path = FakeLocalStorage(), __import__("pathlib").Path("x.json")
         store.submit(7)
         self.assertEqual(json.loads(store.web[WEB_SAVE_KEY])["best"], 7)
+
+    def test_save_no_navegador_bloqueado_nao_derruba(self):
+        store = HighScore(use_disk=False)
+        store.web, store.path = BlockedLocalStorage(), __import__("pathlib").Path("x.json")
+        store.submit(7)
+        self.assertEqual(store.best, 7)
