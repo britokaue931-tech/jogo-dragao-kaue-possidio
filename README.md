@@ -67,7 +67,7 @@ simulação com passo fixo (delta time).
 
 Original · **Aventura** (canos móveis, morcegos, mergulhadores, fogos-fátuos, hélices, raios, lava, neve e um
 chefe a cada 100 pontos; 3 chefes = vitória; todo personagem consegue ferir o chefe com a sua habilidade) · Zen · Diário (mesma fase para todos no dia) · Fantasma
-(corra contra o seu melhor voo) · Duplo (2 jogadores).
+(corra contra o seu melhor voo) · Duplo (2 jogadores, cada um com o seu personagem).
 
 ## Controles
 
@@ -79,6 +79,7 @@ chefe a cada 100 pontos; 3 chefes = vitória; todo personagem consegue ferir o c
 | ↑ ↓ ← → Enter | Navegar nos menus |
 | V, G, C, B | Na seleção: personagem, modo, desafio; `B` abre a loja |
 | M, N | Som, música |
+| ← → (no Duplo, na vez do jogador 2) | Escolher o personagem do jogador 2 |
 | H, O, I | Alto contraste, efeitos reduzidos, IA |
 | F11 | Tela cheia |
 
@@ -132,8 +133,12 @@ Rodam sem janela e sem som, e usam uma pasta temporária (não mexem nos seus re
 ## Navegador (pygbag)
 
 O laço principal é `async`, não usa threads e o botão "Sair"/tela cheia somem quando o jogo detecta o
-navegador. **Não foi testado em navegador** (o ambiente de desenvolvimento não alcança a rede do pygbag).
-Pontos prováveis de ajuste: áudio gerado em tempo real e salvamento em `~/`.
+navegador.
+
+Testado no Chrome com emulação de iPhone 13 e CPU 4× mais lenta (não em aparelho real; o Safari/iPhone ainda não foi
+testado). No navegador o jogo gera o áudio aos poucos (um som por quadro), usa 22 kHz com buffer maior, retoma o áudio
+ao toque e começa com a qualidade gráfica em BAIXA (a escolha salva nas configurações continua valendo). Se o som não
+sair no iPhone, confira também a chave de silêncio do aparelho, que silencia o áudio do navegador.
 
 ## Salvamento
 

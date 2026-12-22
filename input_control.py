@@ -99,6 +99,12 @@ class InputMixin:
         if sound_visible and SOUND_BUTTON.collidepoint(pos):
             self.toggle_sound()
             return True
+        if state is State.TURN:
+            if DUO_PREV_BUTTON.collidepoint(pos) or DUO_NEXT_BUTTON.collidepoint(pos):
+                self.cycle_duo_character(-1 if DUO_PREV_BUTTON.collidepoint(pos) else 1)
+                self.sound.play("ui_move")
+                return True
+            return False                # demais toques seguem para o início da vez
         if state in PAGE_STATES:
             consumed = self._ui_pointer_down(pos)
             return consumed if state is State.GAME_OVER else True   # no game over, tocar em qualquer lugar reinicia
@@ -141,6 +147,9 @@ class InputMixin:
             self.sound.play("ui_move")
         elif state is State.SELECT and key in (pygame.K_LEFT, pygame.K_RIGHT):
             self.select_difficulty(-1 if key == pygame.K_LEFT else 1)
+            self.sound.play("ui_move")
+        elif state is State.TURN and key in (pygame.K_LEFT, pygame.K_RIGHT):
+            self.cycle_duo_character(-1 if key == pygame.K_LEFT else 1)
             self.sound.play("ui_move")
         elif state in (State.MENU, State.SELECT) and key in (pygame.K_b, pygame.K_TAB):
             self.goto(self.open_hub)

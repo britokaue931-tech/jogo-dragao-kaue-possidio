@@ -55,7 +55,7 @@ SETTINGS_DEFAULTS: Dict[str, Any] = {
     "tutorial_done": False,
     "music_volume": DEFAULT_MUSIC_VOLUME,
     "sfx_volume": DEFAULT_SFX_VOLUME,
-    "quality": 2,
+    "quality": 0 if WEB else 2,
     "fullscreen": False,
     "show_fps": False,
     "screen_shake": True,

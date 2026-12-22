@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import array
 import math
+import operator
 import random
-from typing import Dict
+from typing import Callable, Dict
 
 import pygame
 
@@ -42,6 +43,21 @@ def synth(f0: float, f1: float, duration: float, volume: float = 0.3,
 
 
 MUSIC_BASE_GAIN = 0.30          # ganho de referência da música (o volume do jogador multiplica isto)
+
+# No navegador o áudio pode ser suspenso (celular bloqueado, troca de app, aba em segundo plano).
+# Este script retoma o contexto de áudio do SDL dentro de cada toque, que é quando o navegador permite.
+WEB_AUDIO_RESUME_JS = """
+(function () {
+  var resume = function () {
+    var ctx = window.Module && window.Module.SDL2 && window.Module.SDL2.audioContext;
+    if (ctx && ctx.state !== "running") { ctx.resume(); }
+  };
+  ["touchend", "mousedown", "keydown"].forEach(function (name) {
+    window.addEventListener(name, resume, { passive: true });
+  });
+  document.addEventListener("visibilitychange", function () { setTimeout(resume, 300); });
+})();
+"""
 
 # Nomes de notas -> frequência (afinação padrão, lá central = 440 Hz).
 _SEMITONES = {"C": -9, "D": -7, "E": -5, "F": -4, "G": -2, "A": 0, "B": 2}
@@ -125,7 +141,8 @@ def build_track(name: str, rate: int = SAMPLE_RATE) -> "array.array":
             bass.extend(tone)
             bass.extend(array.array("h", [0] * (bass_len - len(tone))))
     length = min(len(lead), len(bass))
-    mix = array.array("h", (max(-32000, min(32000, lead[i] + bass[i])) for i in range(length)))
+    # Soma em nível de C (map/add): as amplitudes somadas ficam abaixo de 32767, então não precisa de clip
+    mix = array.array("h", map(operator.add, lead[:length], bass[:length]))
     if hat is not None:                                  # percussão por cima (somada nos tempos fracos)
         for beat in range(0, length // eighth_len):
             offset = beat * eighth_len
@@ -137,8 +154,9 @@ def build_track(name: str, rate: int = SAMPLE_RATE) -> "array.array":
             if snare is not None and beat % 4 == 2:
                 layers.append(snare)
             for layer in layers:
-                for i in range(min(len(layer), length - offset)):
-                    mix[offset + i] = max(-32000, min(32000, mix[offset + i] + layer[i]))
+                count = min(len(layer), length - offset)
+                mix[offset:offset + count] = array.array(
+                    "h", map(operator.add, mix[offset:offset + count], layer[:count]))
     return mix
 
 
@@ -152,7 +170,9 @@ class SoundManager:
         self.music_volume = DEFAULT_MUSIC_VOLUME
         self.sfx_volume = DEFAULT_SFX_VOLUME
         self._sounds: Dict[str, "pygame.mixer.Sound"] = {}
+        self._effect_recipes: Dict[str, Callable[[], "array.array"]] = {}
         self._tracks: Dict[str, "pygame.mixer.Sound"] = {}
+        self._track_queue = ["game", "boss"]   # trilhas que ainda serão montadas em segundo plano
         self._channels = []
         self._levels = [0.0, 0.0]            # volume atual de cada canal de música (0 a 1)
         self._targets = [0.0, 0.0]           # volume para onde cada canal está indo
@@ -172,25 +192,35 @@ class SoundManager:
             return
         self._rate, self._channels_count = rate, channels
 
-        def build(samples: "array.array"):
-            return pygame.mixer.Sound(buffer=self._to_channels(samples).tobytes())
-
         try:
-            self._sounds = self._build_effects(build, rate)
+            self._effect_recipes = self._build_effects(rate)   # cada som é montado só na primeira vez
             pygame.mixer.set_reserved(2)             # canais 0 e 1 são só da música
             self._channels = [pygame.mixer.Channel(0), pygame.mixer.Channel(1)]
             self.available = True
+            if WEB:
+                self._install_web_resume()
         except (pygame.error, ValueError, TypeError):
-            self._sounds = {}
+            self._effect_recipes = {}
+
+    @staticmethod
+    def _install_web_resume() -> None:
+        try:
+            import platform
+            platform.window.eval(WEB_AUDIO_RESUME_JS)
+        except Exception:               # a retomada é um reforço: sem ela, o jogo segue como antes
+            pass
 
     # ------------------------------------------------------------------ construção
     def _to_channels(self, samples: "array.array") -> "array.array":
         if self._channels_count == 2:      # duplica cada amostra para os canais esquerdo e direito
-            return array.array("h", (s for s in samples for _ in (0, 1)))
+            stereo = array.array("h", [0]) * (2 * len(samples))
+            stereo[0::2] = samples
+            stereo[1::2] = samples
+            return stereo
         return samples
 
     @staticmethod
-    def _build_effects(build, rate: int) -> Dict[str, "pygame.mixer.Sound"]:
+    def _build_effects(rate: int) -> Dict[str, Callable[[], "array.array"]]:
         def tone(f0, f1, duration, volume, wave="sine"):
             return synth(f0, f1, duration, volume, wave, rate)
 
@@ -201,50 +231,61 @@ class SoundManager:
             return merged
 
         return {
-            "flap": build(tone(360, 640, 0.10, 0.22, "square")),
-            "point": build(seq(tone(880, 880, 0.06, 0.25), tone(1320, 1320, 0.12, 0.25))),
-            "star": build(tone(1040, 1560, 0.10, 0.22)),
-            "shield": build(tone(300, 920, 0.22, 0.28)),
-            "dash": build(tone(180, 720, 0.13, 0.25, "square")),
-            "fire": build(tone(140, 520, 0.20, 0.24, "noise")),
-            "challenge": build(tone(660, 1320, 0.24, 0.22)),
-            "hit": build(tone(220, 60, 0.20, 0.45, "noise")),
-            "die": build(tone(520, 110, 0.40, 0.25, "square")),
-            "powerup": build(seq(tone(700, 1050, 0.09, 0.22), tone(1050, 1500, 0.12, 0.22))),
-            "heart": build(seq(tone(660, 660, 0.07, 0.22), tone(880, 880, 0.07, 0.22),
-                               tone(1320, 1320, 0.14, 0.22))),
-            "phase": build(tone(300, 1200, 0.30, 0.22)),
-            "pulse": build(tone(500, 90, 0.35, 0.30, "noise")),
-            "blink": build(tone(1100, 260, 0.11, 0.22, "square")),
-            "slow": build(tone(700, 180, 0.35, 0.22)),
-            "vision": build(tone(500, 1250, 0.32, 0.18)),
-            "bat": build(tone(1500, 500, 0.10, 0.22, "square")),
-            "boss": build(tone(110, 45, 0.60, 0.40, "noise")),
-            "zap": build(tone(1800, 150, 0.22, 0.30, "noise")),
-            "fanfare": build(seq(tone(523, 523, 0.10, 0.25, "square"), tone(659, 659, 0.10, 0.25, "square"),
-                                 tone(784, 784, 0.10, 0.25, "square"), tone(1047, 1047, 0.28, 0.25, "square"))),
-            "revive": build(tone(220, 880, 0.55, 0.28)),
+            "flap": lambda: tone(360, 640, 0.10, 0.22, "square"),
+            "point": lambda: seq(tone(880, 880, 0.06, 0.25), tone(1320, 1320, 0.12, 0.25)),
+            "star": lambda: tone(1040, 1560, 0.10, 0.22),
+            "shield": lambda: tone(300, 920, 0.22, 0.28),
+            "dash": lambda: tone(180, 720, 0.13, 0.25, "square"),
+            "fire": lambda: tone(140, 520, 0.20, 0.24, "noise"),
+            "challenge": lambda: tone(660, 1320, 0.24, 0.22),
+            "hit": lambda: tone(220, 60, 0.20, 0.45, "noise"),
+            "die": lambda: tone(520, 110, 0.40, 0.25, "square"),
+            "powerup": lambda: seq(tone(700, 1050, 0.09, 0.22), tone(1050, 1500, 0.12, 0.22)),
+            "heart": lambda: seq(tone(660, 660, 0.07, 0.22), tone(880, 880, 0.07, 0.22),
+                                 tone(1320, 1320, 0.14, 0.22)),
+            "phase": lambda: tone(300, 1200, 0.30, 0.22),
+            "pulse": lambda: tone(500, 90, 0.35, 0.30, "noise"),
+            "blink": lambda: tone(1100, 260, 0.11, 0.22, "square"),
+            "slow": lambda: tone(700, 180, 0.35, 0.22),
+            "vision": lambda: tone(500, 1250, 0.32, 0.18),
+            "bat": lambda: tone(1500, 500, 0.10, 0.22, "square"),
+            "boss": lambda: tone(110, 45, 0.60, 0.40, "noise"),
+            "zap": lambda: tone(1800, 150, 0.22, 0.30, "noise"),
+            "fanfare": lambda: seq(tone(523, 523, 0.10, 0.25, "square"), tone(659, 659, 0.10, 0.25, "square"),
+                                   tone(784, 784, 0.10, 0.25, "square"), tone(1047, 1047, 0.28, 0.25, "square")),
+            "revive": lambda: tone(220, 880, 0.55, 0.28),
             # --- interface ---
-            "ui_move": build(tone(900, 900, 0.025, 0.14)),
-            "ui_click": build(seq(tone(620, 620, 0.04, 0.22), tone(940, 940, 0.07, 0.22))),
-            "ui_back": build(seq(tone(700, 700, 0.04, 0.2), tone(430, 430, 0.07, 0.2))),
-            "ui_toggle": build(seq(tone(760, 760, 0.04, 0.2), tone(1100, 1100, 0.05, 0.2))),
-            "ui_tick": build(tone(1300, 1300, 0.018, 0.13)),
-            "ui_error": build(tone(260, 190, 0.12, 0.25, "square")),
-            "swoosh": build(tone(260, 760, 0.16, 0.12, "noise")),
+            "ui_move": lambda: tone(900, 900, 0.025, 0.14),
+            "ui_click": lambda: seq(tone(620, 620, 0.04, 0.22), tone(940, 940, 0.07, 0.22)),
+            "ui_back": lambda: seq(tone(700, 700, 0.04, 0.2), tone(430, 430, 0.07, 0.2)),
+            "ui_toggle": lambda: seq(tone(760, 760, 0.04, 0.2), tone(1100, 1100, 0.05, 0.2)),
+            "ui_tick": lambda: tone(1300, 1300, 0.018, 0.13),
+            "ui_error": lambda: tone(260, 190, 0.12, 0.25, "square"),
+            "swoosh": lambda: tone(260, 760, 0.16, 0.12, "noise"),
             # --- jingles de fim ---
-            "win": build(seq(*[tone(f, f, 0.12, 0.26, "square") for f in (523, 659, 784, 1047, 784, 1047)],
-                             tone(1319, 1319, 0.5, 0.26, "square"))),
-            "lose": build(seq(tone(494, 494, 0.14, 0.24, "square"), tone(440, 440, 0.14, 0.24, "square"),
-                              tone(392, 392, 0.14, 0.24, "square"), tone(262, 233, 0.5, 0.24, "square"))),
+            "win": lambda: seq(*[tone(f, f, 0.12, 0.26, "square") for f in (523, 659, 784, 1047, 784, 1047)],
+                               tone(1319, 1319, 0.5, 0.26, "square")),
+            "lose": lambda: seq(tone(494, 494, 0.14, 0.24, "square"), tone(440, 440, 0.14, 0.24, "square"),
+                                tone(392, 392, 0.14, 0.24, "square"), tone(262, 233, 0.5, 0.24, "square")),
         }
 
     # ------------------------------------------------------------------ efeitos
+    def _effect(self, name: str):
+        """Devolve o efeito pronto; na primeira vez, monta o som a partir da receita."""
+        sound = self._sounds.get(name)
+        if sound is None:
+            recipe = self._effect_recipes.pop(name, None)
+            if recipe is None:
+                return None
+            sound = pygame.mixer.Sound(buffer=self._to_channels(recipe()).tobytes())
+            self._sounds[name] = sound
+        return sound
+
     def play(self, name: str) -> None:
         """Toca um efeito (respeita o mudo e o volume dos efeitos)."""
         if not self.available or self.muted or self.sfx_volume <= 0.001:
             return
-        sound = self._sounds.get(name)
+        sound = self._effect(name)
         if sound is not None:
             sound.set_volume(self.sfx_volume)
             sound.play()
@@ -266,6 +307,16 @@ class SoundManager:
             sound = pygame.mixer.Sound(buffer=samples.tobytes())
             self._tracks[name] = sound
         return sound
+
+    def warm_one(self) -> None:
+        """Chamado uma vez por quadro: monta um efeito ou trilha pendente, sem travar a tela."""
+        if self._effect_recipes:
+            self._effect(next(iter(self._effect_recipes)))
+        elif self._track_queue:
+            try:
+                self._track_sound(self._track_queue.pop())
+            except (pygame.error, ValueError, TypeError):
+                self._track_queue.clear()
 
     def play_music(self, name: str, fade: float = 0.9) -> None:
         """Troca de trilha com transição suave (a atual some enquanto a nova aparece)."""
@@ -319,7 +370,7 @@ class SoundManager:
             channel.set_volume(self._levels[index] * gain)
 
     def update(self, dt: float) -> None:
-        """Chamado todo quadro: anda as transições de volume da música."""
+        """Chamado a cada passo de simulação: anda as transições de volume da música."""
         if not self._channels:
             return
         if self._duck_hold > 0:

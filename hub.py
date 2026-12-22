@@ -457,15 +457,35 @@ class HubMixin:
     def _draw_turn(self, surface) -> None:
         fonts, text = self.assets.fonts, self.text
         surface.blit(self.dim, (0, 0))
-        panel = pygame.Rect(40, 200, WIDTH - 80, 230)
+        panel = DUO_TURN_PANEL
         rounded_rect(surface, OUTLINE, panel, 18)
         rounded_rect(surface, PANEL_BG, panel.inflate(-8, -8), 14)
-        text.draw(surface, "JOGADOR 1 FEZ", fonts.body, (WIDTH // 2, panel.y + 40), ORANGE, None, 1)
-        text.draw(surface, f"{self.duo_scores[0]}", fonts.title, (WIDTH // 2, panel.y + 92),
+        text.draw(surface, "JOGADOR 1 FEZ", fonts.body, (WIDTH // 2, panel.y + 30), ORANGE, None, 1)
+        text.draw(surface, f"{self.duo_scores[0]}", fonts.title, (WIDTH // 2, panel.y + 74),
                   WHITE, OUTLINE, 4)
-        text.draw(surface, "pontos", fonts.body, (WIDTH // 2, panel.y + 128), ORANGE, None, 1)
-        text.draw(surface, "AGORA É A VEZ DO JOGADOR 2", fonts.body, (WIDTH // 2, panel.y + 170),
+        text.draw(surface, "pontos", fonts.body, (WIDTH // 2, panel.y + 108), ORANGE, None, 1)
+        text.draw(surface, "AGORA É A VEZ DO JOGADOR 2", fonts.body, (WIDTH // 2, panel.y + 136),
                   OUTLINE, None, 1, max_width=panel.width - 24)
+
+        # Escolha do personagem do jogador 2: setas, ← →, D-pad ou toque
+        unlocked = self.progress.is_unlocked(self.character_index)
+        hero = self._hero_frame(1.5, not unlocked)
+        surface.blit(hero, hero.get_rect(center=(WIDTH // 2, panel.y + 190)))
+        for rect, direction in ((DUO_PREV_BUTTON, -1), (DUO_NEXT_BUTTON, 1)):
+            rounded_rect(surface, (31, 49, 82), rect, 10)
+            cx, cy = rect.center
+            tip = 6 * direction
+            pygame.draw.polygon(surface, WHITE, [(cx + tip, cy), (cx - tip, cy - 8), (cx - tip, cy + 8)])
+        text.draw(surface, CHARACTER_NAMES[self.character_index], fonts.heading,
+                  (WIDTH // 2, panel.y + 250), OUTLINE, None, 1)
+        if unlocked:
+            hint, color = "TROQUE NAS SETAS OU TOQUE NELAS", OUTLINE
+        else:
+            hint = f"BLOQUEADO: {CHARACTER_UNLOCKS[CHARACTER_IDS[self.character_index]][2]}"
+            color = ORANGE
+        text.draw(surface, hint, fonts.small, (WIDTH // 2, panel.y + 276), color, None, 1,
+                  max_width=panel.width - 24)
+
         if self.over_timer >= RESTART_DELAY:
             pulse = int(190 + 65 * math.sin(self.clock_time * 5.0))
             text.draw(surface, "TOQUE / ESPAÇO PARA COMEÇAR", fonts.small, (WIDTH // 2, panel.bottom + 30),

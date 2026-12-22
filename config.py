@@ -2,6 +2,7 @@
 """Configurações e constantes do Dragão Py."""
 from __future__ import annotations
 
+import sys
 from enum import Enum, auto
 from typing import Tuple
 
@@ -9,6 +10,9 @@ import pygame
 
 Color = Tuple[int, int, int]
 Rect4 = Tuple[float, float, float, float]  # (x, y, largura, altura)
+
+# Navegador (pygbag/Emscripten): celulares são mais lentos e o áudio precisa de mais folga
+WEB = sys.platform == "emscripten"
 
 
 # =============================================================================
@@ -72,7 +76,8 @@ FIRE_BREATH_TIME = 0.72
 FIRE_EMIT_INTERVAL = 0.045
 
 # Áudio -------------------------------------------------------------------------
-SAMPLE_RATE = 44100
+SAMPLE_RATE = 22050 if WEB else 44100        # o navegador faz menos trabalho com taxa menor
+AUDIO_BUFFER = 2048 if WEB else 512         # buffer maior no navegador evita falhas em celulares lentos
 
 # Cores -------------------------------------------------------------------------
 WHITE: Color = (255, 255, 255)
@@ -295,6 +300,10 @@ MEDALS = (
 
 PAUSE_BUTTON = pygame.Rect(10, 10, 44, 44)
 SOUND_BUTTON = pygame.Rect(WIDTH - 54, 10, 44, 44)
+# Vez do jogador 2 no Duplo: painel e setas que trocam o personagem (desenho e toque usam as mesmas posições).
+DUO_TURN_PANEL = pygame.Rect(40, 170, WIDTH - 80, 300)
+DUO_PREV_BUTTON = pygame.Rect(DUO_TURN_PANEL.x + 16, DUO_TURN_PANEL.y + 170, 40, 40)
+DUO_NEXT_BUTTON = pygame.Rect(DUO_TURN_PANEL.right - 56, DUO_TURN_PANEL.y + 170, 40, 40)
 ABILITY_BUTTON = pygame.Rect(WIDTH - 72, HEIGHT - 80, 58, 58)
 PERFECT_MARGIN = 22          # distância do centro que conta como passagem perfeita
 

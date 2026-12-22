@@ -20,7 +20,7 @@ from ui import (Button, CustomWidget, MenuPage, Selector, Slider, Toggle, ToastQ
                 UIContext, draw_icon, draw_panel, wrap_text, NAVY, GOLD)
 from utils import clamp, draw_star, ease_out_cubic, lerp, medal_for, rounded_rect
 
-WEB = sys.platform == "emscripten"
+WEB_HIDDEN_HELP = ("Tela cheia",)   # no navegador do celular a tela já ocupa o aparelho
 PAGE_STATES = (State.MENU, State.SELECT, State.SETTINGS, State.PAUSED, State.GAME_OVER, State.VICTORY,
                State.HELP)
 
@@ -503,8 +503,8 @@ class ScreensMixin:
                   max_width=60)
         text.draw(surface, f"RECORDE  {self.highscore.best}", fonts.small, (WIDTH // 2, 606),
                   (214, 226, 246), NAVY, 2)
-        text.draw(surface, f"{TITLE} v3  •  M som  •  N música  •  F11 tela cheia", fonts.small,
-                  (WIDTH // 2, 624), (150, 176, 214), None, 1, max_width=WIDTH - 20)
+        text.draw(surface, f"{TITLE} v3" if WEB else f"{TITLE} v3  •  M som  •  N música  •  F11 tela cheia",
+                  fonts.small, (WIDTH // 2, 624), (150, 176, 214), None, 1, max_width=WIDTH - 20)
         self.pages[State.MENU].draw(self.ui, surface)
 
     # ------------------------------------------------------------------ SELEÇÃO
@@ -558,7 +558,8 @@ class ScreensMixin:
         draw_panel(surface, pygame.Rect(16, 62, WIDTH - 32, 490), fill=(20, 34, 64), radius=22)
         for label, x in (("AÇÃO", 34), ("TECLADO", 160), ("CONTROLE", 272)):
             text.draw(surface, label, fonts.small, (x, 84), GOLD, None, 1, anchor="midleft")
-        for index, (action, keyboard, pad) in enumerate(HELP_CONTROLS):
+        rows = [row for row in HELP_CONTROLS if not (WEB and row[0] in WEB_HIDDEN_HELP)]
+        for index, (action, keyboard, pad) in enumerate(rows):
             y = 110 + index * 30
             text.draw(surface, action, fonts.small, (34, y), WHITE, None, 1, anchor="midleft", max_width=118)
             text.draw(surface, keyboard, fonts.small, (160, y), (200, 216, 240), None, 1,

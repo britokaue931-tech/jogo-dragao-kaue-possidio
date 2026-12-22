@@ -47,7 +47,7 @@ class Game(InputMixin, ScoringMixin, PowersMixin, RenderMixin,
     def __init__(self) -> None:
         self.fx = VisualFX()
         # O mixer precisa ser configurado ANTES do pygame.init()
-        pygame.mixer.pre_init(SAMPLE_RATE, -16, 1, 512)
+        pygame.mixer.pre_init(SAMPLE_RATE, -16, 1, AUDIO_BUFFER)
         pygame.init()
         pygame.display.set_caption(TITLE)
         self.screen = self._create_window()
@@ -92,6 +92,7 @@ class Game(InputMixin, ScoringMixin, PowersMixin, RenderMixin,
         self.run_coins = 0
         self.duo_turn = 0
         self.duo_scores: List[Optional[int]] = [None, None]
+        self.duo_characters: List[int] = [0, 0]     # personagem de cada jogador no Duplo
         self.duo_seed = 1
         self.ghost_samples: List[int] = []
         self.ghost_timer = 0.0
@@ -215,6 +216,16 @@ class Game(InputMixin, ScoringMixin, PowersMixin, RenderMixin,
             self.fire_breath_burned = False
             self.breath_particles.clear()
 
+    def _set_active_character(self, index: int) -> None:
+        """Troca o personagem em uso sem gravar a preferência (o Duplo usa um personagem por jogador)."""
+        self.character_index = index
+        self._refresh_frames()
+
+    def cycle_duo_character(self, direction: int = 1) -> None:
+        """Jogador 2 escolhe o próprio personagem na sua vez."""
+        self.duo_characters[1] = (self.duo_characters[1] + direction) % len(CHARACTER_NAMES)
+        self._set_active_character(self.duo_characters[1])
+
     @staticmethod
     def _create_window():
         """Janela com resolução lógica fixa; o pygame.SCALED cuida da escala."""
@@ -230,6 +241,8 @@ class Game(InputMixin, ScoringMixin, PowersMixin, RenderMixin,
         if self.state in (State.PLAYING, State.PAUSED):
             self._finish_run()          # conta moedas e estatísticas de uma partida abandonada
         self.save_record()
+        if self.mode_id == "duo" and self.duo_turn == 1:
+            self._set_active_character(self.duo_characters[0])   # volta ao personagem do jogador 1
         self.duo_turn = 0
         self.duo_scores = [None, None]
         self._reset_run()
@@ -346,20 +359,29 @@ class Game(InputMixin, ScoringMixin, PowersMixin, RenderMixin,
 
     def start_game(self) -> None:
         """Prepara uma partida; o primeiro comando inicia o voo."""
-        if not self.progress.is_unlocked(self.character_index):
-            current, goal = self.progress.unlock_progress(self.character_index)
-            hint = CHARACTER_UNLOCKS[CHARACTER_IDS[self.character_index]][2]
-            self.toasts.push(f"BLOQUEADO: {hint} ({current}/{goal})", "unlock", 3.2)
+        if not self._check_character_unlocked():
             return
         if self.mode_id == "duo":
             self.duo_turn = 0
             self.duo_scores = [None, None]
             self.duo_seed = random.randrange(1, 2 ** 31)
+            self.duo_characters = [self.character_index, self.character_index]
         self._reset_run()
         self.state = State.READY
 
+    def _check_character_unlocked(self) -> bool:
+        """Mostra o aviso de bloqueio e devolve False se o personagem em uso ainda está trancado."""
+        if self.progress.is_unlocked(self.character_index):
+            return True
+        current, goal = self.progress.unlock_progress(self.character_index)
+        hint = CHARACTER_UNLOCKS[CHARACTER_IDS[self.character_index]][2]
+        self.toasts.push(f"BLOQUEADO: {hint} ({current}/{goal})", "unlock", 3.2)
+        return False
+
     def _start_duo_turn(self) -> None:
-        """Jogador 2 joga a mesma fase do jogador 1."""
+        """Jogador 2 joga a mesma fase do jogador 1, com o personagem que escolheu."""
+        if not self._check_character_unlocked():
+            return
         self._reset_run()
         self.state = State.READY
 
@@ -471,8 +493,10 @@ class Game(InputMixin, ScoringMixin, PowersMixin, RenderMixin,
             self.duo_scores[self.duo_turn] = self.score
             if self.duo_turn == 0:          # vez do jogador 2
                 self.duo_turn = 1
+                self._set_active_character(self.duo_characters[1])
                 self.state = State.TURN
                 return
+            self._set_active_character(self.duo_characters[0])   # fim do Duplo: volta ao jogador 1
         self.state = State.GAME_OVER
 
     # ------------------------------------------------------------------ atualização
@@ -687,6 +711,7 @@ class Game(InputMixin, ScoringMixin, PowersMixin, RenderMixin,
                 self.update(SIMULATION_STEP)
                 accumulator -= SIMULATION_STEP
             self.draw()
+            self.sound.warm_one()           # um som pendente por quadro (não por passo de simulação)
             await asyncio.sleep(0)
 
 
