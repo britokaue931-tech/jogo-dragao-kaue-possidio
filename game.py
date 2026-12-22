@@ -236,9 +236,69 @@ class Game(InputMixin, ScoringMixin, PowersMixin, RenderMixin,
         else:
             flags = pygame.SCALED | pygame.RESIZABLE
         try:
-            return pygame.display.set_mode((WIDTH, HEIGHT), flags)
+            screen = pygame.display.set_mode((WIDTH, HEIGHT), flags)
         except (pygame.error, AttributeError):
-            return pygame.display.set_mode((WIDTH, HEIGHT))
+            screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        if WEB:
+            Game._configure_mobile_viewport()
+        return screen
+
+    @staticmethod
+    def _configure_mobile_viewport() -> None:
+        """Mantém a proporção do jogo preenchendo o viewport móvel sem distorção."""
+        try:
+            import platform
+            platform.window.eval("""
+                (function () {
+                  var fit = function () {
+                    var canvas = document.getElementById("canvas");
+                    if (!canvas) return;
+                    var viewport = window.visualViewport || window;
+                    var vw = viewport.width || window.innerWidth;
+                    var vh = viewport.height || window.innerHeight;
+                    var scale = Math.min(vw / 400, vh / 640);
+                    var cw = Math.max(1, Math.floor(400 * scale));
+                    var ch = Math.max(1, Math.floor(640 * scale));
+                    var visualLeft = window.visualViewport ? window.visualViewport.offsetLeft : 0;
+                    var visualTop = window.visualViewport ? window.visualViewport.offsetTop : 0;
+                    var left = Math.floor(visualLeft + (vw - cw) / 2);
+                    var top = Math.floor(visualTop + (vh - ch) / 2);
+
+                    canvas.style.position = "fixed";
+                    canvas.style.width = cw + "px";
+                    canvas.style.height = ch + "px";
+                    canvas.style.left = left + "px";
+                    canvas.style.top = top + "px";
+                    canvas.style.right = "auto";
+                    canvas.style.bottom = "auto";
+                    canvas.style.margin = "0";
+                    canvas.style.objectFit = "contain";
+                    canvas.style.imageRendering = "auto";
+
+                    document.documentElement.style.width = "100%";
+                    document.documentElement.style.height = "100%";
+                    document.documentElement.style.overflow = "hidden";
+                    document.documentElement.style.touchAction = "none";
+                    document.body.style.width = "100%";
+                    document.body.style.height = "100%";
+                    document.body.style.margin = "0";
+                    document.body.style.overflow = "hidden";
+                    document.body.style.touchAction = "none";
+                    document.body.style.background = "#7f7f7f";
+                  };
+                  fit();
+                  window.addEventListener("resize", fit, { passive: true });
+                  window.addEventListener("orientationchange", function () {
+                    setTimeout(fit, 100);
+                    setTimeout(fit, 500);
+                  });
+                  if (window.visualViewport) {
+                    window.visualViewport.addEventListener("resize", fit, { passive: true });
+                  }
+                })();
+            """)
+        except Exception:
+            pass
 
     def go_to_menu(self) -> None:
         if self.state in (State.PLAYING, State.PAUSED):

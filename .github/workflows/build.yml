@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install pygbag==0.9.3
-      - run: mkdir jogo && cp *.py jogo/ && python -m pygbag --build jogo
+      - run: mkdir jogo && cp *.py jogo/ && python -m pygbag --build --ume_block 0 --width 400 --height 640 jogo
       - uses: actions/upload-pages-artifact@v3
         with:
           path: jogo/build/web
